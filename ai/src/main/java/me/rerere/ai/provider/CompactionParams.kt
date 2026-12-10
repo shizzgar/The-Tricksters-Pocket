@@ -15,9 +15,10 @@ fun TextGenerationParams.forCompaction(): TextGenerationParams {
         customBody = customBody.mapNotNull { entry ->
             when {
                 entry.key in protectedKeys -> null
-                entry.key == "chat_template_kwargs" -> {
+                entry.key in setOf("chat_template_kwargs", "generationConfig", "output_config") -> {
                     val fields = (entry.value as? JsonObject)?.filterKeys {
-                        it !in protectedKeys && it != "enableThinking" && it != "thinkingBudget"
+                        it !in protectedKeys && it != "enableThinking" && it != "thinkingBudget" &&
+                            !(entry.key == "output_config" && it == "effort")
                     }.orEmpty()
                     fields.takeIf { it.isNotEmpty() }?.let { entry.copy(value = JsonObject(it)) }
                 }
