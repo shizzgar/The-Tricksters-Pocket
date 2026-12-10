@@ -176,6 +176,10 @@ jobs:
             sleep 2
           done
           test "$booted" = true
+          # Pixel Launcher in this API 35 image raises a background ANR and steals
+          # window focus. Instrumentation launches activities directly; no home app is needed.
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -196,6 +200,15 @@ jobs:
           done
           cp /tmp/trajectory-emulator.log build/trajectory-qa/emulator.log
           exit "$test_status"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: pocket-ui-failure-apks
+          path: |
+            app/build/outputs/apk/debug/*x86_64*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
