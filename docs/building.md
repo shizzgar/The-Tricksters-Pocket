@@ -42,7 +42,7 @@ adb install -r app/build/outputs/apk/debug/*arm64-v8a*.apk
 
 An update requires the same application ID and signing certificate. A local debug key can differ from the key used by CI. Preserve an app backup before any installation migration; do not delete another app instance to resolve a signing mismatch.
 
-Release signing is configured separately through the `REBRO_*` environment variables documented in [release signing](termux-workspaces-and-release.md#release-identity-and-signing) or `local.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Keep the keystore and credentials out of Git. The runtime workflow publishes debug APKs; the Pocket release workflow produces optimized unsigned APKs after the same validation gate. Sign release artifacts with the permanent owner-held key before installation.
+Release signing is configured separately through the `REBRO_*` environment variables documented in [release signing](termux-workspaces-and-release.md#release-identity-and-signing) or `local.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Keep the keystore and credentials out of Git. The runtime workflow publishes debug APKs; the Pocket release workflow tests, builds, signs and verifies optimized ARM64 APKs using the permanent ReBro key in GitHub Actions secrets.
 
 ## Tests
 
@@ -93,8 +93,31 @@ JVM and Python tests exercise runtime contracts; emulator tests exercise Android
 
 ## The Trickster's Pocket release
 
-The current release family is `2.5.1-pocket.N`; the source configuration for this update is `2.5.1-pocket.7` (version code `196`). The **Tricksters Pocket release APK** workflow remains at `rebro-release.yml` and builds optimized APKs for signing with the permanent owner-held ReBro key. The package ID stays `excp.rikkahub.rebro`, so a correctly signed release updates an installed ReBro/Pocket release in place without deletion or manual data transfer. Version `2.5.1-rebro.4` is the historical release that established this identity.
+The current source version is `2.5.1-pocket.8` (version code `197`). The package remains `excp.rikkahub.rebro`. The signing script checks the original certificate SHA-256 (`0fac079e040d97cce1786ceb21dc0855c0d09b2df3222a43e71c46dd2c517805`), so the signed APK can update an existing Pocket/ReBro installation without deleting app data.
 
-After validation and the optimized build succeed, the workflow publishes `rebro-arm64-release-unsigned`; for this version it contains `tricksters-pocket-2.5.1-pocket.7-arm64-unsigned.apk` and provenance/signing files. The archive name is a retained CI identifier, not the app name. It must be signed before installation. The intermediate `rebro-arm64-release-candidate` is not a validated release. Verified release archives and build reports are retained for 30 days. See [application IDs, migration and signing](termux-workspaces-and-release.md#release-identity-and-signing).
+Pull requests to `master` and code changes on `master` run the runtime workflow, including provider, compaction, settings and Android UI tests. Release packaging also waits for that validation. PR builds do not receive signing secrets.
 
-Version `2.5.1-pocket.7` passed CI and its optimized ARM64 APK was signed with the original ReBro key. APK v2/v3 signatures and the signing certificate were verified; every ZIP entry matches the unsigned build byte for byte. [Release provenance](releases/2.5.1-pocket.7.json) records both APK hashes and the certificate. CI artifacts remain unsigned.
+Configure these repository **Actions secrets** once: `REBRO_KEYSTORE_BASE64` (base64 of the original `.p12`), `REBRO_KEY_ALIAS`, `REBRO_STORE_PASSWORD`, and `REBRO_KEY_PASSWORD`. Never commit the backup archive, credentials or keystore. See [GitHub secret setup](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).
+
+To build an installable release, open **Actions → Tricksters Pocket release APK → Run workflow**, select the reviewed branch/ref and leave **draft_release** disabled. Download **pocket-arm64-release-signed** from the successful run. It contains the signed APK, `SHA256SUMS`, `COMMIT.txt`, `APK-BADGING.txt`, `SIGNATURE.txt` and `provenance.json`. Artifacts and reports are retained for 30 days. Missing signing secrets fail the job; an unsigned APK is never labelled as a release.
+
+For a GitHub Release, create and push a tag matching the version in `app/build.gradle.kts`, for example `v2.5.1-pocket.8`. This runs validation and creates a **draft** with the verified artifacts. Review it in Releases before publishing. To build a draft manually, select that existing tag and enable **draft_release**. Tags must match the APK version; existing releases are not overwritten. The CLI uses [`--verify-tag --draft`](https://cli.github.com/manual/gh_release_create).
+
+Local signing uses the same script after `:app:assembleRelease`:
+
+```bash
+# Set REBRO_KEY_ALIAS, REBRO_STORE_PASSWORD and REBRO_KEY_PASSWORD securely first.
+python3 scripts/package_pocket_release.py \
+  --apk app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk \
+  --out build/pocket-release --sdk "$ANDROID_HOME" --keystore /private/path/rebro-release.p12
+```
+
+Use the actual ARM64 filename produced by Gradle and an empty output directory. The keystore is read only during signing and is not included in artifacts.
+
+## Compaction generation settings
+
+In **Settings → Models → Context compaction runtime**, configure the output token budget (default `32768`), retry output budget (default `65536`) and compaction reasoning level (default **Off**). These apply to both automatic and manual compaction, independently of normal chat reasoning and custom model body overrides. They are saved in preferences and included in settings backups; older backups acquire the defaults.
+
+The summary target remains a separate setting. Each request reserves the larger retry allowance before partitioning its input, including the compression prompt overhead. Both allowances are bounded to half the declared compression context, and the retry budget cannot be lower than the first. On an output-limit stop, one retry requests a shorter complete handoff. A second truncated or empty answer never replaces the original context. The app cannot exceed the provider's own maximum output or force unsupported reasoning levels; configure smaller budgets for such providers.
+
+Version `2.5.1-pocket.7` was signed externally with the same original key; its [historical provenance](releases/2.5.1-pocket.7.json) remains available.

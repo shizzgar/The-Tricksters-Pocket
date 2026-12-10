@@ -17,6 +17,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.data.ai.CompactionRequestBudget
+import me.rerere.rikkahub.ui.components.ai.ReasoningButton
 import me.rerere.rikkahub.data.ai.CompactionRuntimeLimits
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.compactionRuntimeLimits
@@ -26,6 +28,8 @@ import me.rerere.rikkahub.ui.components.ui.CardGroup
 @Composable
 internal fun CompactionRuntimeSettingItem(settings: Settings, vm: SettingVM) {
     val limits = settings.compactionRuntimeLimits()
+    val outputTokens = settings.compactionMaxOutputTokens.coerceIn(CompactionRequestBudget.OUTPUT_RANGE)
+    val retryTokens = settings.compactionRetryMaxOutputTokens.coerceIn(CompactionRequestBudget.OUTPUT_RANGE).coerceAtLeast(outputTokens)
     val requestMinutes = (limits.requestTimeoutMs / 60_000).toInt()
     val totalMinutes = (limits.totalTimeoutMs / 60_000).toInt()
     CardGroup {
@@ -33,6 +37,43 @@ internal fun CompactionRuntimeSettingItem(settings: Settings, vm: SettingVM) {
             headlineContent = { Text(stringResource(R.string.compaction_runtime_title)) },
             supportingContent = { Text(stringResource(R.string.compaction_runtime_description)) },
         )
+        item(
+            headlineContent = { Text(stringResource(R.string.compaction_reasoning_level)) },
+            supportingContent = { Text(stringResource(R.string.compaction_reasoning_description)) },
+            trailingContent = {
+                ReasoningButton(
+                    reasoningLevel = settings.compactionReasoningLevel,
+                    onUpdateReasoningLevel = { level ->
+                        vm.updateSettings { current -> current.copy(compactionReasoningLevel = level) }
+                    },
+                )
+            },
+        )
+        item(headlineContent = {
+            CompactionIntegerField(
+                label = stringResource(R.string.compaction_output_tokens),
+                description = stringResource(R.string.compaction_output_tokens_description),
+                value = outputTokens,
+                range = CompactionRequestBudget.OUTPUT_RANGE,
+                onChange = { tokens ->
+                    vm.updateSettings { current -> current.copy(
+                        compactionMaxOutputTokens = tokens,
+                        compactionRetryMaxOutputTokens = maxOf(tokens, current.compactionRetryMaxOutputTokens),
+                    ) }
+                },
+            )
+        })
+        item(headlineContent = {
+            CompactionIntegerField(
+                label = stringResource(R.string.compaction_retry_output_tokens),
+                description = stringResource(R.string.compaction_retry_output_tokens_description),
+                value = retryTokens,
+                range = outputTokens..CompactionRequestBudget.OUTPUT_RANGE.last,
+                onChange = { tokens ->
+                    vm.updateSettings { current -> current.copy(compactionRetryMaxOutputTokens = tokens) }
+                },
+            )
+        })
         item(headlineContent = {
             CompactionIntegerField(
                 label = stringResource(R.string.compaction_request_timeout),
@@ -85,7 +126,7 @@ internal fun CompactionIntegerField(
     OutlinedTextField(
         value = text,
         onValueChange = { input ->
-            text = input.filter(Char::isDigit).take(3)
+            text = input.filter(Char::isDigit).take(range.last.toString().length)
             text.toIntOrNull()?.takeIf { it in range && it != value }?.let(onChange)
         },
         label = { Text(label) },

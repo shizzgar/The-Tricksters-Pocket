@@ -39,13 +39,15 @@ internal object ContextCompactionPlanner {
         contextLength: Int?,
         targetTokens: Int,
         allowFullContext: Boolean = false,
+        promptOverheadTokens: Int = PROMPT_OVERHEAD_TOKENS,
     ): Int {
+        require(promptOverheadTokens >= 0)
         val availableContext = (contextLength?.takeIf { it > 0 } ?: DEFAULT_CONTEXT_LENGTH)
-            .coerceAtLeast(MIN_INPUT_BUDGET_TOKENS + PROMPT_OVERHEAD_TOKENS)
+            .coerceAtLeast(MIN_INPUT_BUDGET_TOKENS + promptOverheadTokens)
         val outputReserve = targetTokens
             .coerceAtLeast(256)
             .coerceAtMost(availableContext / 2)
-        val remaining = (availableContext - outputReserve - PROMPT_OVERHEAD_TOKENS)
+        val remaining = (availableContext - outputReserve - promptOverheadTokens)
             .coerceAtLeast(MIN_INPUT_BUDGET_TOKENS)
         val safetyCeiling = if (allowFullContext) {
             availableContext

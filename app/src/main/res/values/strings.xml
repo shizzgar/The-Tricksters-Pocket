@@ -2552,4 +2552,10 @@
   <string name="compaction_parallel_requests_description">1–4 requests per batch. Use 1 or 2 if concurrent requests overload your inference server.</string>
     <string name="rebro_theme_description">Midnight navy, clear blue and cool steel. Includes matching light and dark palettes.</string>
     <string name="rebro_theme_apply">Apply</string>
+  <string name="compaction_reasoning_level">Compaction reasoning level</string>
+  <string name="compaction_reasoning_description">Used for manual and automatic compaction only. Off is the default. The provider must support the selected level.</string>
+  <string name="compaction_output_tokens">Output token budget</string>
+  <string name="compaction_output_tokens_description">First attempt, including reasoning tokens where counted by the provider. Default: 32768. Limited to half the compression context; the summary target is configured separately.</string>
+  <string name="compaction_retry_output_tokens">Retry output token budget</string>
+  <string name="compaction_retry_output_tokens_description">One retry after an output-limit stop. Default: 65536, never below the first budget. Requests a shorter summary and reserves this space before splitting the input. Provider output limits still apply.</string>
 </resources>

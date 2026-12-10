@@ -3,8 +3,10 @@ name: Agent runtime debug APK
 on:
   workflow_dispatch:
   workflow_call:
+  pull_request:
+    branches: [master]
   push:
-    branches: [master, fix/configurable-compaction-runtime, feat/trajectory-termux-skills, feat/live-steering, feat/rebro-blue-runtime, feat/netbro-assistant]
+    branches: [master]
     paths-ignore:
       - 'README*.md'
       - 'CHANGELOG.md'
@@ -17,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compaction-debug-${{ github.ref }}
+  group: ${{ github.workflow }}-verify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +44,9 @@ jobs:
           version: 10
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: false
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Test release packaging identity checks
+        run: python3 -B -m unittest discover -s tests -p test_pocket_release.py -v
       - name: Test durable Termux supervisor
         run: python3 -m unittest discover -s tests -p 'test_termux_*runtime.py' -v
       - name: Test NetBro skill packages and local helpers

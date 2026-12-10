@@ -1938,4 +1938,10 @@
   <string name="compaction_parallel_requests_description">От 1 до 4 запросов в группе. Выберите 1 или 2, если одновременные запросы перегружают сервер модели.</string>
     <string name="rebro_theme_description">Тёмно-синий, голубой и холодная сталь. Согласованные светлая и тёмная палитры.</string>
     <string name="rebro_theme_apply">Применить</string>
+  <string name="compaction_reasoning_level">Размышления при сжатии</string>
+  <string name="compaction_reasoning_description">Только для ручного и автоматического сжатия. По умолчанию выключены. Провайдер должен поддерживать выбранный уровень.</string>
+  <string name="compaction_output_tokens">Бюджет выходных токенов</string>
+  <string name="compaction_output_tokens_description">Первая попытка, включая размышления, если провайдер учитывает их в лимите. По умолчанию 32768. Не больше половины контекста модели сжатия; размер сводки задаётся отдельно.</string>
+  <string name="compaction_retry_output_tokens">Бюджет токенов для повтора</string>
+  <string name="compaction_retry_output_tokens_description">Один повтор после обрыва по лимиту. По умолчанию 65536, не меньше первого бюджета. Запрашивается более короткая сводка; место под вывод резервируется заранее. Лимиты самого провайдера сохраняются.</string>
 </resources>

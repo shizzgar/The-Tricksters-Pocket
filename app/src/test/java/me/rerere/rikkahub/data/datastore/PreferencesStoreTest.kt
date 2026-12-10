@@ -11,6 +11,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreferencesStoreTest {
+    @Test fun `compaction budgets and reasoning survive backups independently of chat settings`() {
+        val settings = Settings(compactionMaxOutputTokens = 49152, compactionRetryMaxOutputTokens = 98304,
+            compactionReasoningLevel = ReasoningLevel.HIGH, fastModelReasoningLevel = ReasoningLevel.LOW)
+        val restored = JsonInstant.decodeFromString<Settings>(JsonInstant.encodeToString(settings))
+        assertEquals(49152, restored.compactionMaxOutputTokens)
+        assertEquals(98304, restored.compactionRetryMaxOutputTokens)
+        assertEquals(ReasoningLevel.HIGH, restored.compactionReasoningLevel)
+        assertEquals(ReasoningLevel.LOW, restored.fastModelReasoningLevel)
+        val legacy = JsonObject(JsonInstant.parseToJsonElement(JsonInstant.encodeToString(settings)).jsonObject.filterKeys {
+            it !in setOf("compactionMaxOutputTokens", "compactionRetryMaxOutputTokens", "compactionReasoningLevel")
+        })
+        val migrated = JsonInstant.decodeFromString<Settings>(legacy.toString())
+        assertEquals(32768, migrated.compactionMaxOutputTokens)
+        assertEquals(65536, migrated.compactionRetryMaxOutputTokens)
+        assertEquals(ReasoningLevel.OFF, migrated.compactionReasoningLevel)
+    }
+
     @Test fun `hooks default empty in existing backups`() {
         val legacy = JsonObject(JsonInstant.parseToJsonElement(JsonInstant.encodeToString(Settings())).jsonObject.filterKeys { it != "toolHooks" })
         assertTrue(JsonInstant.decodeFromString<Settings>(legacy.toString()).toolHooks.isEmpty())
