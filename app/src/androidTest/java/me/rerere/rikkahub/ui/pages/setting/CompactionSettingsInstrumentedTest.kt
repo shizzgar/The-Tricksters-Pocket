@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -15,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -80,7 +80,13 @@ class CompactionSettingsInstrumentedTest {
             compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
             compose.waitUntil(5000) { store.settingsFlow.value.compactionReasoningLevel == ReasoningLevel.HIGH }
             capture("pocket-compaction-reasoning")
-            pressBack()
+            // Send Back to the foreground modal window without requiring activity-root focus.
+            assertTrue(InstrumentationRegistry.getInstrumentation().uiAutomation
+                .performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText(context.getString(R.string.reasoning_picker_title))
+                    .fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithText(context.getString(R.string.compaction_runtime_title)).performScrollTo()
             compose.waitForIdle()
             capture("pocket-compaction-settings")

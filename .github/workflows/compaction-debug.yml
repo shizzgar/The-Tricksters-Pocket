@@ -153,8 +153,8 @@ jobs:
           --tests 'me.rerere.rikkahub.ui.components.ai.ModelFavoritesAvailabilityTest'
           --tests 'me.rerere.rikkahub.ui.components.message.SkillWebviewCardIframeTest'
           --tests 'me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFilesControllerTest'
-      - name: Build debug APKs
-        run: bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebug
+      - name: Build app and instrumentation APKs
+        run: bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Exercise trajectory on an Android emulator and capture screens
         timeout-minutes: 20
         shell: bash
@@ -180,7 +180,6 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
-          bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebugAndroidTest
           adb install -r app/build/outputs/apk/debug/*x86_64*.apk
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           mkdir -p build/trajectory-qa

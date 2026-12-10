@@ -21,7 +21,6 @@ jobs:
   verify:
     uses: ./.github/workflows/compaction-debug.yml
   build_release:
-    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -76,10 +75,10 @@ jobs:
             --keystore "$key_dir/release.p12" "${tag_args[@]}"
       - uses: actions/upload-artifact@v7
         with:
-          name: pocket-arm64-release-signed
+          name: pocket-arm64-release-candidate
           path: build/pocket-release/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -89,8 +88,25 @@ jobs:
             app/build/reports/
           if-no-files-found: warn
           retention-days: 30
+  validated_release:
+    needs: [verify, build_release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pocket-arm64-release-candidate
+          path: release/
+      - name: Verify candidate checksums
+        working-directory: release
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pocket-arm64-release-signed
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
   draft_release:
-    needs: build_release
+    needs: validated_release
     if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.draft_release)
     runs-on: ubuntu-24.04
     permissions:

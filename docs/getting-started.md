@@ -14,7 +14,7 @@
 
 Историческая версия **2.5.1-rebro.4** ввела эту release-идентичность и постоянный сертификат. Debug-приложение остаётся отдельной установкой: для перехода с него экспортируйте резервную копию, восстановите её в release и выдайте Termux-разрешение новому приложению.
 
-[Tricksters Pocket release APK workflow](https://github.com/shizzgar/The-Tricksters-Pocket/actions/workflows/rebro-release.yml) сохраняет проверенный **unsigned** APK и данные сборки на 30 дней. Этот CI-артефакт нужно подписать постоянным ключом перед установкой; приватного ключа в репозитории и публичных артефактах нет. [Подписание, сертификат и Termux workspaces](termux-workspaces-and-release.md).
+[Tricksters Pocket release APK workflow](https://github.com/shizzgar/The-Tricksters-Pocket/actions/workflows/rebro-release.yml) сохраняет проверенный **подписанный** ARM64 APK в артефакте **pocket-arm64-release-signed** вместе с контрольными суммами и данными сборки на 30 дней. Распакуйте ZIP и установите APK поверх прежнего Pocket/ReBro release. Подпись выполняется постоянным ключом из Actions Secrets; приватного ключа в репозитории и артефактах нет. Теги `v*-pocket.*` создают черновики GitHub Releases. [Запуск сборки](building.md#the-tricksters-pocket-release) · [Сертификат и перенос данных](termux-workspaces-and-release.md).
 
 ### Debug-канал
 
@@ -88,7 +88,7 @@ Debug-сборка использует ID `excp.rikkahub.debug`, The Trickster'
 | TPS, usage, ожидание и полное время ответа | Строка статистики под сообщением |
 | Состояние фоновых команд | **«+ → Background jobs»** и карточки Termux tools |
 | Файлы, редактор и синхронизация skill | **Расширения → Навыки → нужный навык** |
-| Таймауты генерации и compaction | **Настройки → Модели** |
+| Бюджеты вывода, уровень размышлений и таймауты compaction | **Настройки → Модели → блок сжатия контекста** |
 
 Если возникла ошибка, подготовьте [баг-репорт по инструкции](../CONTRIBUTING.md#report-a-bug). Укажите коммит сборки, устройство, шаги воспроизведения и релевантный фрагмент лога. Экспорт Trajectory может содержать приватные данные — проверьте его перед публикацией.
 
