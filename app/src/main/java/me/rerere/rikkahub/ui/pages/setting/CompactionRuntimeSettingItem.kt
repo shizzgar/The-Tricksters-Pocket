@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -42,6 +43,7 @@ internal fun CompactionRuntimeSettingItem(settings: Settings, vm: SettingVM) {
             supportingContent = { Text(stringResource(R.string.compaction_reasoning_description)) },
             trailingContent = {
                 ReasoningButton(
+                    modifier = Modifier.testTag("compaction-reasoning"),
                     reasoningLevel = settings.compactionReasoningLevel,
                     onUpdateReasoningLevel = { level ->
                         vm.updateSettings { current -> current.copy(compactionReasoningLevel = level) }
