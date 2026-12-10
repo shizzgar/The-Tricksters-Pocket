@@ -135,6 +135,9 @@ class PocketExperienceInstrumentedTest {
                 }.getOrDefault(false)
             }
             compose.onNodeWithText("Release evidence").assertIsDisplayed()
+            // The card title can be visible while its checksum is below the viewport.
+            compose.onNodeWithTag("task-dashboard-list")
+                .performScrollToNode(hasText("SHA-256: " + artifact.sha256, substring = true))
             compose.onNodeWithText("SHA-256: " + artifact.sha256, substring = true).assertIsDisplayed()
             capture("pocket-task-results")
             val verify = context.getString(me.rerere.rikkahub.R.string.task_verify)
