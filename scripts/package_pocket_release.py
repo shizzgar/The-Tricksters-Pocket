@@ -35,6 +35,17 @@ def release_identity(badging, tag=""):
     return {"package": package[1], "version_code": int(package[2]), "version_name": version}
 
 
+def verify_release_certificate(report):
+    # SDK 37 uses "V3.0 Signer:" where older build-tools used "Signer #1".
+    count = re.search(r"(?m)^Number of signers:\s*(\d+)\s*$", report)
+    fingerprints = {
+        value.replace(":", "").lower()
+        for value in re.findall(r"(?m)^.*\bcertificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$", report)
+    }
+    if not count or count[1] != "1" or fingerprints != {CERTIFICATE_SHA256}:
+        raise ValueError(f"Expected the original single release signer; found certificate hashes: {sorted(fingerprints)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, required=True)
@@ -63,9 +74,7 @@ def main():
                 "--ks-pass", "env:REBRO_STORE_PASSWORD", "--key-pass", "env:REBRO_KEY_PASSWORD",
                 "--out", signed, aligned)
         verification = command(build_tools / "apksigner", "verify", "--verbose", "--print-certs", signed)
-        fingerprints = re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)", verification)
-        if fingerprints != [CERTIFICATE_SHA256]:
-            raise SystemExit("Signing certificate differs from the original release")
+        verify_release_certificate(verification)
         command(build_tools / "zipalign", "-c", "-P", "16", "4", signed)
         assert release_identity(command(build_tools / "aapt2", "dump", "badging", signed), args.tag) == metadata
         metadata.update({

@@ -23,3 +23,20 @@ class ReleaseIdentityTest(unittest.TestCase):
         ]:
             with self.subTest(badging=badging, tag=tag), self.assertRaises(ValueError):
                 release.release_identity(badging, tag)
+
+    def test_old_and_current_apksigner_certificate_formats(self):
+        for prefix in ("Signer #1", "V3.0 Signer:", "V3.1 Signer:"):
+            with self.subTest(prefix=prefix):
+                release.verify_release_certificate(
+                    f"Number of signers: 1\n{prefix} certificate SHA-256 digest: {release.CERTIFICATE_SHA256.upper()}\n"
+                )
+
+    def test_certificate_checks_reject_missing_wrong_and_multiple_signers(self):
+        for report in (
+            "Number of signers: 1\n",
+            f"Number of signers: 2\nV3.0 Signer: certificate SHA-256 digest: {release.CERTIFICATE_SHA256}\n",
+            f"Number of signers: 1\nV3.0 Signer: public key SHA-256 digest: {release.CERTIFICATE_SHA256}\n",
+            "Number of signers: 1\nV3.0 Signer: certificate SHA-256 digest: " + "0" * 64 + "\n",
+        ):
+            with self.subTest(report=report), self.assertRaises(ValueError):
+                release.verify_release_certificate(report)
