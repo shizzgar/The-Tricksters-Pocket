@@ -19,6 +19,8 @@ a skill workspace, and the PocketBro, ThinkBro, ReBro, NetBro, DevBro, OpsBro, V
 
 </div>
 
+**2.5.1-pocket.8:** compaction settings now expose first-attempt and retry output budgets plus reasoning level. A truncated attempt retries with a shorter summary; incomplete output never replaces the history. GitHub Actions validates builds and signs ARM64 APKs with the permanent key; tags create draft releases. [Settings and builds](docs/building.md).
+
 **2.5.1-pocket.7:** fixes from the full review cover safe deletion and Undo, request-level token totals, tool recovery, isolated skill HTML, Workspace and subagent consistency. Chat environment details, project actions, Termux output archive management and individual hook dismissal are now available. [Review checklist](docs/review-follow-up-2026-09.md).
 
 CI for `pocket.7` passed. The ARM64 release is signed with the original ReBro key; APK v2/v3 signatures and the certificate were verified.

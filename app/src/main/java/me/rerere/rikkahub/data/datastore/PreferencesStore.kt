@@ -27,6 +27,7 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.decodeFromJsonElement
 import me.rerere.ai.core.MessageRole
+import me.rerere.rikkahub.data.ai.CompactionRequestBudget
 import me.rerere.ai.core.ReasoningLevel
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ProviderSetting
@@ -181,6 +182,9 @@ class SettingsStore(
         val COMPACTION_REQUEST_TIMEOUT_MINUTES = intPreferencesKey("compaction_request_timeout_minutes")
         val COMPACTION_TOTAL_TIMEOUT_MINUTES = intPreferencesKey("compaction_total_timeout_minutes")
         val COMPACTION_PARALLEL_REQUESTS = intPreferencesKey("compaction_parallel_requests")
+        val COMPACTION_MAX_OUTPUT_TOKENS = intPreferencesKey("compaction_max_output_tokens")
+        val COMPACTION_RETRY_MAX_OUTPUT_TOKENS = intPreferencesKey("compaction_retry_max_output_tokens")
+        val COMPACTION_REASONING_LEVEL = stringPreferencesKey("compaction_reasoning_level")
         val RESPONSE_STREAM_MAX_RETRIES = intPreferencesKey("response_stream_max_retries")
 
         // 提供商
@@ -302,6 +306,9 @@ class SettingsStore(
                 preferences[COMPACTION_REQUEST_TIMEOUT_MINUTES] = (compactionLimits.requestTimeoutMs / 60_000).toInt()
                 preferences[COMPACTION_TOTAL_TIMEOUT_MINUTES] = (compactionLimits.totalTimeoutMs / 60_000).toInt()
                 preferences[COMPACTION_PARALLEL_REQUESTS] = compactionLimits.parallelRequests
+                preferences[COMPACTION_MAX_OUTPUT_TOKENS] = settings.compactionMaxOutputTokens.coerceIn(CompactionRequestBudget.OUTPUT_RANGE)
+                preferences[COMPACTION_RETRY_MAX_OUTPUT_TOKENS] = settings.compactionRetryMaxOutputTokens.coerceIn(CompactionRequestBudget.OUTPUT_RANGE)
+                preferences[COMPACTION_REASONING_LEVEL] = settings.compactionReasoningLevel.name
                 preferences[RESPONSE_STREAM_MAX_RETRIES] = settings.responseStreamMaxRetries.coerceIn(0, 10)
 
                 preferences[PROVIDERS] = DeviceSecretCipher.encrypt(JsonInstant.encodeToString(settings.providers))
@@ -405,6 +412,12 @@ class SettingsStore(
                     (preferences[AUTO_COMPACTION_KEEP_RECENT_TOOL_CALLS] ?: 5).coerceIn(0, 1_000),
                 contextCompactionTargetTokensK = preferences[CONTEXT_COMPACTION_TARGET_TOKENS_K]
                     ?.coerceIn(1, Int.MAX_VALUE / 1_000),
+                compactionMaxOutputTokens = (preferences[COMPACTION_MAX_OUTPUT_TOKENS]
+                    ?: CompactionRequestBudget.DEFAULT_OUTPUT_TOKENS).coerceIn(CompactionRequestBudget.OUTPUT_RANGE),
+                compactionRetryMaxOutputTokens = (preferences[COMPACTION_RETRY_MAX_OUTPUT_TOKENS]
+                    ?: CompactionRequestBudget.DEFAULT_RETRY_OUTPUT_TOKENS).coerceIn(CompactionRequestBudget.OUTPUT_RANGE),
+                compactionReasoningLevel = preferences[COMPACTION_REASONING_LEVEL]
+                    ?.let { value -> ReasoningLevel.entries.find { it.name == value } } ?: ReasoningLevel.OFF,
                 compactionRequestTimeoutMinutes = preferences[COMPACTION_REQUEST_TIMEOUT_MINUTES]
                     ?: CompactionRuntimeLimits.DEFAULT_REQUEST_MINUTES,
                 compactionTotalTimeoutMinutes = preferences[COMPACTION_TOTAL_TIMEOUT_MINUTES]
@@ -892,6 +905,9 @@ data class Settings(
     val compactionRequestTimeoutMinutes: Int = CompactionRuntimeLimits.DEFAULT_REQUEST_MINUTES,
     val compactionTotalTimeoutMinutes: Int = CompactionRuntimeLimits.DEFAULT_TOTAL_MINUTES,
     val compactionParallelRequests: Int = CompactionRuntimeLimits.DEFAULT_PARALLEL_REQUESTS,
+    val compactionMaxOutputTokens: Int = CompactionRequestBudget.DEFAULT_OUTPUT_TOKENS,
+    val compactionRetryMaxOutputTokens: Int = CompactionRequestBudget.DEFAULT_RETRY_OUTPUT_TOKENS,
+    val compactionReasoningLevel: ReasoningLevel = ReasoningLevel.OFF,
     /** Additional attempts for Response API streams that fail before yielding content. */
     val responseStreamMaxRetries: Int = 5,
     val assistantId: Uuid = DEFAULT_ASSISTANT_ID,

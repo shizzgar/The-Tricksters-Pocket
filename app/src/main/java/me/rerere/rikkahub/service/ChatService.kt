@@ -52,6 +52,8 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.forCompaction
+import me.rerere.rikkahub.data.ai.CompactionRequestBudget
 import me.rerere.ai.ui.ToolApprovalState
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -154,7 +156,6 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatService"
-private const val COMPACTION_MAX_REQUEST_OUTPUT_TOKENS = 16_384
 private const val MAX_FULL_CONTEXT_MAP_GROUPS = 8
 /**
  * Cap the automatic-compaction raw tail at half of the trigger threshold (after reserving room
@@ -3132,11 +3133,33 @@ class ChatService(
         val compressionContextLength = compactionContextLength(settings, model)
         val hasExplicitCompressionContext = settings.autoCompactionThresholdMode ==
             AutoCompactionThresholdMode.TOKENS
+        fun requestBudget(target: Int, attempt: Int) = CompactionRequestBudget.forAttempt(
+            targetTokens = target,
+            contextLength = compressionContextLength,
+            attempt = attempt,
+            outputTokens = settings.compactionMaxOutputTokens,
+            retryOutputTokens = settings.compactionRetryMaxOutputTokens,
+        )
+        val retryOutputReserve = requestBudget(targetTokens, 1).maxOutputTokens
+        val promptOverhead = ContextCompactionPlanner.estimateTokens(
+            ContextCompactionPlanner.requiredToolRetentionInstructions().repeat(2) +
+                settings.compressPrompt.applyPlaceholders(
+                    "content" to "",
+                    "target_tokens" to "65536",
+                    "additional_context" to additionalPrompt,
+                    "locale" to Locale.getDefault().displayName,
+                )
+        ) + 512 // Role framing, scope note and retry instruction.
         val inputBudgetTokens = ContextCompactionPlanner.inputBudgetTokens(
             contextLength = compressionContextLength,
-            targetTokens = targetTokens,
+            targetTokens = retryOutputReserve,
             allowFullContext = hasExplicitCompressionContext,
+            promptOverheadTokens = promptOverhead,
         )
+        check(inputBudgetTokens + retryOutputReserve + promptOverhead <=
+            (compressionContextLength?.takeIf { it > 0 } ?: 8_192)) {
+            "Compaction instructions leave no room for source and output; shorten the compression prompt"
+        }
         val mapInputBudgetTokens = ContextCompactionPlanner.mapInputBudgetTokens(
             inputBudgetTokens = inputBudgetTokens,
             allowLargeContext = hasExplicitCompressionContext,
@@ -3165,34 +3188,35 @@ class ChatService(
             requestedTargetTokens: Int,
         ): String {
             val contentToCompress = sources.joinToString("\n\n")
-            val prompt = buildString {
-                // Put this before the editable prompt and the source material so it remains a
-                // top-level instruction even when a user wrote a minimal custom template.
-                append(ContextCompactionPlanner.requiredToolRetentionInstructions())
-                if (rawContextRetentionReport.isNotBlank()) {
+            repeat(2) { attempt ->
+                val budget = requestBudget(requestedTargetTokens, attempt)
+                val prompt = buildString {
+                    // Put this before the editable prompt and the source material so it remains a
+                    // top-level instruction even when a user wrote a minimal custom template.
+                    append(ContextCompactionPlanner.requiredToolRetentionInstructions())
+                    if (rawContextRetentionReport.isNotBlank()) {
+                        appendLine()
+                        appendLine()
+                        appendLine(
+                            "SCOPE NOTE: This request summarizes only a prefix of the conversation. " +
+                                "Completed tool calls remain verbatim after the generated summary. " +
+                                "Do not claim that the whole conversation has no tool calls."
+                        )
+                    }
                     appendLine()
                     appendLine()
-                    appendLine(
-                        "SCOPE NOTE: This request summarizes only a prefix of the conversation. " +
-                            "Completed tool calls remain verbatim after the generated summary. " +
-                            "Do not claim that the whole conversation has no tool calls."
+                    append(
+                        settings.compressPrompt.applyPlaceholders(
+                            "content" to contentToCompress,
+                            "target_tokens" to budget.summaryTargetTokens.toString(),
+                            "additional_context" to if (additionalPrompt.isNotBlank()) {
+                                "Additional instructions from user: $additionalPrompt"
+                            } else "",
+                            "locale" to Locale.getDefault().displayName
+                        )
                     )
                 }
-                appendLine()
-                appendLine()
-                append(
-                    settings.compressPrompt.applyPlaceholders(
-                        "content" to contentToCompress,
-                        "target_tokens" to requestedTargetTokens.toString(),
-                        "additional_context" to if (additionalPrompt.isNotBlank()) {
-                            "Additional instructions from user: $additionalPrompt"
-                        } else "",
-                        "locale" to Locale.getDefault().displayName
-                    )
-                )
-            }
 
-            repeat(2) { attempt ->
                 val result = runtimeLimits.request {
                     checkExecutionBudget(conversation.id, reserveStep = true)?.let {
                         throw me.rerere.rikkahub.data.ai.AgentExecutionLimitException(it)
@@ -3205,14 +3229,15 @@ class ChatService(
                                 "\n\nThe previous attempt exhausted its output allowance. Produce a shorter COMPLETE handoff; keep current scope, material evidence and next action. Omit routine history."),
                         ),
                         params = backgroundTextGenerationParams(model,
+                            reasoningLevel = settings.compactionReasoningLevel,
                             sessionId = "${conversation.id}:compaction:$compactionOperationId:${compactionPart.incrementAndGet()}",
                             priority = if (isAuto) me.rerere.ai.provider.GenerationPriority.COMPACTION
                                 else me.rerere.ai.provider.GenerationPriority.BACKGROUND,
                         ).copy(
-                            maxTokens = requestedTargetTokens,
+                            maxTokens = budget.maxOutputTokens,
                             requestTimeoutMillis = runtimeLimits.requestTimeoutMs,
                             isCompaction = true,
-                        ),
+                        ).forCompaction(),
                     )
                 }
 
@@ -3278,7 +3303,7 @@ class ChatService(
             }
 
         var reductionPasses = 0
-        var finalRequestCap = modelSummaryTargetTokens.coerceAtMost(COMPACTION_MAX_REQUEST_OUTPUT_TOKENS)
+        var finalRequestCap = requestBudget(modelSummaryTargetTokens, 0).summaryTargetTokens
         var finalSummary: String? = null
         while (finalSummary == null) {
             val passTargetTokens = if (sourceGroups.size == 1) {
@@ -3290,7 +3315,7 @@ class ChatService(
                         inputBudgetTokens = mapInputBudgetTokens,
                     ),
                     groupCount = sourceGroups.size,
-                    maxPerRequestTokens = COMPACTION_MAX_REQUEST_OUTPUT_TOKENS,
+                    maxPerRequestTokens = requestBudget(modelSummaryTargetTokens, 0).summaryTargetTokens,
                 )
             }
             Log.i(

@@ -3,8 +3,10 @@ name: Agent runtime debug APK
 on:
   workflow_dispatch:
   workflow_call:
+  pull_request:
+    branches: [master]
   push:
-    branches: [master, fix/configurable-compaction-runtime, feat/trajectory-termux-skills, feat/live-steering, feat/rebro-blue-runtime, feat/netbro-assistant]
+    branches: [master]
     paths-ignore:
       - 'README*.md'
       - 'CHANGELOG.md'
@@ -17,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: compaction-debug-${{ github.ref }}
+  group: ${{ github.workflow }}-verify-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +44,9 @@ jobs:
           version: 10
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: false
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Test release packaging identity checks
+        run: python3 -B -m unittest discover -s tests -p test_pocket_release.py -v
       - name: Test durable Termux supervisor
         run: python3 -m unittest discover -s tests -p 'test_termux_*runtime.py' -v
       - name: Test NetBro skill packages and local helpers
@@ -149,8 +153,8 @@ jobs:
           --tests 'me.rerere.rikkahub.ui.components.ai.ModelFavoritesAvailabilityTest'
           --tests 'me.rerere.rikkahub.ui.components.message.SkillWebviewCardIframeTest'
           --tests 'me.rerere.rikkahub.ui.pages.extensions.workspace.WorkspaceFilesControllerTest'
-      - name: Build debug APKs
-        run: bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebug
+      - name: Build app and instrumentation APKs
+        run: bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Exercise trajectory on an Android emulator and capture screens
         timeout-minutes: 20
         shell: bash
@@ -172,27 +176,39 @@ jobs:
             sleep 2
           done
           test "$booted" = true
+          # Pixel Launcher in this API 35 image raises a background ANR and steals
+          # window focus. Instrumentation launches activities directly; no home app is needed.
+          adb shell am force-stop com.google.android.apps.nexuslauncher
+          adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
-          bash ./gradlew --no-daemon --build-cache --max-workers=2 :app:assembleDebugAndroidTest
           adb install -r app/build/outputs/apk/debug/*x86_64*.apk
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           mkdir -p build/trajectory-qa
           test_status=0
-          adb shell am instrument -w -r -e class me.rerere.rikkahub.ui.pages.chat.TrajectoryInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.skills.SkillWorkbenchInstrumentedTest,me.rerere.rikkahub.ui.pages.assistant.detail.ToolAccessInstrumentedTest,me.rerere.rikkahub.ui.pages.chat.TracePayloadInstrumentedTest,me.rerere.rikkahub.data.datastore.RebroAssistantInstrumentedTest,me.rerere.rikkahub.data.datastore.NetbroAssistantInstrumentedTest,me.rerere.rikkahub.service.LiveSteeringInstrumentedTest,me.rerere.rikkahub.service.AgentOverlayInstrumentedTest,me.rerere.rikkahub.data.db.ImportedDatabaseReconcilerTest,me.rerere.rikkahub.data.db.migrations.Migration_30_31_Test,me.rerere.rikkahub.data.db.migrations.Migration_31_32_Test,me.rerere.rikkahub.data.db.migrations.Migration_32_33_Test,me.rerere.rikkahub.data.db.migrations.Migration_33_34_Test,me.rerere.rikkahub.data.sync.BackupManagerTest,me.rerere.rikkahub.data.security.DeviceSecretCipherInstrumentedTest,me.rerere.rikkahub.context.SharedPayloadInstrumentedTest,me.rerere.rikkahub.context.ProjectMemorySearchInstrumentedTest,me.rerere.rikkahub.ui.components.ai.ContextUsageInstrumentedTest,me.rerere.rikkahub.ui.components.ai.PocketIconInstrumentedTest,me.rerere.rikkahub.ui.components.message.tools.PocketExperienceInstrumentedTest,me.rerere.rikkahub.ui.components.message.tools.ToolHookInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.ToolHookEditorInstrumentedTest,me.rerere.rikkahub.ui.theme.RebroBrandInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.workspace.TermuxWorkspaceUiInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.workspace.TermuxSharedSettingsInstrumentedTest,me.rerere.rikkahub.data.ai.tools.local.JavascriptInstrumentedTest,me.rerere.rikkahub.browser.SkillViewerInstrumentedTest,me.rerere.rikkahub.context.ProjectContinuityInstrumentedTest,me.rerere.rikkahub.service.ConversationLifecycleInstrumentedTest,me.rerere.rikkahub.ui.components.ai.ChatEnvironmentInstrumentedTest excp.rikkahub.debug.test/androidx.test.runner.AndroidJUnitRunner | tee build/trajectory-qa/instrumentation.txt || test_status=$?
+          adb shell am instrument -w -r -e class me.rerere.rikkahub.ui.pages.chat.TrajectoryInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.skills.SkillWorkbenchInstrumentedTest,me.rerere.rikkahub.ui.pages.assistant.detail.ToolAccessInstrumentedTest,me.rerere.rikkahub.ui.pages.chat.TracePayloadInstrumentedTest,me.rerere.rikkahub.data.datastore.RebroAssistantInstrumentedTest,me.rerere.rikkahub.data.datastore.NetbroAssistantInstrumentedTest,me.rerere.rikkahub.service.LiveSteeringInstrumentedTest,me.rerere.rikkahub.service.AgentOverlayInstrumentedTest,me.rerere.rikkahub.data.db.ImportedDatabaseReconcilerTest,me.rerere.rikkahub.data.db.migrations.Migration_30_31_Test,me.rerere.rikkahub.data.db.migrations.Migration_31_32_Test,me.rerere.rikkahub.data.db.migrations.Migration_32_33_Test,me.rerere.rikkahub.data.db.migrations.Migration_33_34_Test,me.rerere.rikkahub.data.sync.BackupManagerTest,me.rerere.rikkahub.data.security.DeviceSecretCipherInstrumentedTest,me.rerere.rikkahub.context.SharedPayloadInstrumentedTest,me.rerere.rikkahub.context.ProjectMemorySearchInstrumentedTest,me.rerere.rikkahub.ui.components.ai.ContextUsageInstrumentedTest,me.rerere.rikkahub.ui.components.ai.PocketIconInstrumentedTest,me.rerere.rikkahub.ui.components.message.tools.PocketExperienceInstrumentedTest,me.rerere.rikkahub.ui.components.message.tools.ToolHookInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.ToolHookEditorInstrumentedTest,me.rerere.rikkahub.ui.theme.RebroBrandInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.workspace.TermuxWorkspaceUiInstrumentedTest,me.rerere.rikkahub.ui.pages.extensions.workspace.TermuxSharedSettingsInstrumentedTest,me.rerere.rikkahub.data.ai.tools.local.JavascriptInstrumentedTest,me.rerere.rikkahub.browser.SkillViewerInstrumentedTest,me.rerere.rikkahub.context.ProjectContinuityInstrumentedTest,me.rerere.rikkahub.service.ConversationLifecycleInstrumentedTest,me.rerere.rikkahub.ui.components.ai.ChatEnvironmentInstrumentedTest,me.rerere.rikkahub.ui.pages.setting.CompactionSettingsInstrumentedTest excp.rikkahub.debug.test/androidx.test.runner.AndroidJUnitRunner | tee build/trajectory-qa/instrumentation.txt || test_status=$?
           adb logcat -d -v threadtime > build/trajectory-qa/logcat.txt || true
           grep -Eq '^OK \([0-9]+ tests?\)' build/trajectory-qa/instrumentation.txt || test_status=1
           adb shell wm size 1920x1200
           adb shell wm density 160
           adb shell am instrument -w -r -e class me.rerere.rikkahub.ui.pages.extensions.skills.SkillWorkbenchWideInstrumentedTest excp.rikkahub.debug.test/androidx.test.runner.AndroidJUnitRunner | tee build/trajectory-qa/wide-instrumentation.txt || test_status=$?
           grep -Fq 'OK (1 test)' build/trajectory-qa/wide-instrumentation.txt || test_status=1
-          for name in trajectory-waterfall trajectory-flow trajectory-inspector trajectory-russian-dark skill-workbench-files skill-workbench-editor skill-workbench-binary-ru skill-workbench-wide tool-access-russian trajectory-tools-compact trajectory-messages-compact trajectory-full-export rebro-theme-dark rebro-theme-light termux-workspace-create bro-subagent-profiles pocket-skill-markdown pocket-skill-code pocket-child-chat pocket-task-dashboard pocket-task-results pocket-context-ring-and-details pocket-context-after-compaction pocket-icons-light pocket-icons-dark termux-workspace-shared-settings pocket-agent-overlay-light pocket-agent-overlay-dark-compacted pocket-agent-overlay-unknown pocket-task-review-picker pocket-task-opt-in pocket-agent-overlay-collapsed pocket-termux-timing pocket-message-stats-compact pocket-message-stats-diagnostics pocket-hook-details pocket-hook-dry-run pocket-hook-editor pocket-hooks-library termux-output-archives pocket-chat-environment-ru; do
+          for name in trajectory-waterfall trajectory-flow trajectory-inspector trajectory-russian-dark skill-workbench-files skill-workbench-editor skill-workbench-binary-ru skill-workbench-wide tool-access-russian trajectory-tools-compact trajectory-messages-compact trajectory-full-export rebro-theme-dark rebro-theme-light termux-workspace-create bro-subagent-profiles pocket-skill-markdown pocket-skill-code pocket-child-chat pocket-task-dashboard pocket-task-results pocket-context-ring-and-details pocket-context-after-compaction pocket-icons-light pocket-icons-dark termux-workspace-shared-settings pocket-agent-overlay-light pocket-agent-overlay-dark-compacted pocket-agent-overlay-unknown pocket-task-review-picker pocket-task-opt-in pocket-agent-overlay-collapsed pocket-termux-timing pocket-message-stats-compact pocket-message-stats-diagnostics pocket-hook-details pocket-hook-dry-run pocket-hook-editor pocket-hooks-library termux-output-archives pocket-chat-environment-ru pocket-compaction-settings pocket-compaction-reasoning; do
             adb exec-out run-as excp.rikkahub.debug cat "files/trajectory-qa/$name.png" > "build/trajectory-qa/$name.png" || test_status=1
           done
           cp /tmp/trajectory-emulator.log build/trajectory-qa/emulator.log
           exit "$test_status"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: pocket-ui-failure-apks
+          path: |
+            app/build/outputs/apk/debug/*x86_64*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:

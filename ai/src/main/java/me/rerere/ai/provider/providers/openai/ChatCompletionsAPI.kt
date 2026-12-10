@@ -38,6 +38,7 @@ import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.forCompaction
 import me.rerere.ai.provider.stream.SseEvent
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
@@ -245,6 +246,7 @@ class ChatCompletionsAPI(
         providerSetting: ProviderSetting.OpenAI,
         stream: Boolean = false,
     ): JsonObject {
+        val requestParams = params.forCompaction()
         val host = providerSetting.baseUrl.toHttpUrl().host
         val isOpenRouter = host == "openrouter.ai"
         // OpenRouter prompt caching: add per-block cache_control breakpoints for every model.
@@ -257,19 +259,19 @@ class ChatCompletionsAPI(
             includeHistoryReasoning = providerSetting.includeHistoryReasoning,
             openRouterCache = openRouterCache,
             includeOpenRouterReasoningDetails = isOpenRouter,
-            supportInputModalities = params.model.inputModalities,
+            supportInputModalities = requestParams.model.inputModalities,
         ).let {
             if (openRouterCache) insertOpenRouterCacheControl(it) else it
         }
         return buildJsonObject {
-            put("model", params.model.modelId)
+            put("model", requestParams.model.modelId)
             put("messages", messagesArray)
 
-            if (isModelAllowTemperature(params.model)) {
-                if (params.temperature != null) put("temperature", params.temperature)
-                if (params.topP != null) put("top_p", params.topP)
+            if (isModelAllowTemperature(requestParams.model)) {
+                if (requestParams.temperature != null) put("temperature", requestParams.temperature)
+                if (requestParams.topP != null) put("top_p", requestParams.topP)
             }
-            if (params.maxTokens != null) put("max_tokens", params.maxTokens)
+            if (requestParams.maxTokens != null) put("max_tokens", requestParams.maxTokens)
 
             put("stream", stream)
             if (stream) {
@@ -287,8 +289,8 @@ class ChatCompletionsAPI(
                 put("usage", buildJsonObject {
                     put("include", true)
                 })
-                params.sessionId?.let { put("session_id", it) }
-                if(params.model.outputModalities.contains(Modality.IMAGE)) {
+                requestParams.sessionId?.let { put("session_id", it) }
+                if(requestParams.model.outputModalities.contains(Modality.IMAGE)) {
                     put("modalities", buildJsonArray {
                         add("image")
                         add("text")
@@ -297,19 +299,19 @@ class ChatCompletionsAPI(
                 // Provider routing preferences (sort/order/only/ignore/max_price/...).
                 // Forces require_parameters when the request carries tools so a provider
                 // that can't do tool-calling isn't picked and silently drops them.
-                val hasTools = params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty()
+                val hasTools = requestParams.model.abilities.contains(ModelAbility.TOOL) && requestParams.tools.isNotEmpty()
                 buildProviderObject(providerSetting.routing, hasToolsOrSchema = hasTools)?.let {
                     put("provider", it)
                 }
                 // Fallback models: tried in order when the primary `model` is down,
                 // rate-limited, or refuses on moderation.
-                buildFallbackModelsArray(params.model.modelId, providerSetting.routing)?.let {
+                buildFallbackModelsArray(requestParams.model.modelId, providerSetting.routing)?.let {
                     put("models", it)
                 }
             }
 
-            if (params.model.abilities.contains(ModelAbility.REASONING)) {
-                val level = params.reasoningLevel
+            if (requestParams.model.abilities.contains(ModelAbility.REASONING)) {
+                val level = requestParams.reasoningLevel
                 when (host) {
                     "openrouter.ai" -> {
                         // https://openrouter.ai/docs/use-cases/reasoning-tokens
@@ -349,7 +351,7 @@ class ChatCompletionsAPI(
 
                     "api.siliconflow.cn" -> {
                         // https://docs.siliconflow.cn/cn/userguide/capabilities/reasoning#3-1-api-%E5%8F%82%E6%95%B0
-                        val modelId = params.model.modelId
+                        val modelId = requestParams.model.modelId
                         val siliconflowThinkingModels = setOf(
                             "Pro/moonshotai/Kimi-K2.5",
                             "Pro/zai-org/GLM-5",
@@ -405,7 +407,7 @@ class ChatCompletionsAPI(
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
                             // K2.6 的 thinking.keep 默认为 null（忽略历史思考），思考开启时
                             // 需显式传 "all" 才是保留式思考；文档推荐与 enabled 搭配（#1586）
-                            if (level.isEnabled && ModelRegistry.KIMI_K2_6.match(params.model.modelId)) {
+                            if (level.isEnabled && ModelRegistry.KIMI_K2_6.match(requestParams.model.modelId)) {
                                 put("keep", "all")
                             }
                         })
@@ -426,7 +428,7 @@ class ChatCompletionsAPI(
                     }
 
                     "integrate.api.nvidia.com" -> {
-                        if ("deepseek-v4" in params.model.modelId.lowercase()) {
+                        if ("deepseek-v4" in requestParams.model.modelId.lowercase()) {
                             if (level != ReasoningLevel.AUTO) {
                                 val effort = when (level) {
                                     ReasoningLevel.XHIGH, ReasoningLevel.MAX -> "max"
@@ -456,9 +458,9 @@ class ChatCompletionsAPI(
                 }
             }
 
-            if (params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty()) {
+            if (requestParams.model.abilities.contains(ModelAbility.TOOL) && requestParams.tools.isNotEmpty()) {
                 putJsonArray("tools") {
-                    params.tools.forEach { tool ->
+                    requestParams.tools.forEach { tool ->
                         add(buildJsonObject {
                             put("type", "function")
                             put("function", buildJsonObject {
@@ -476,14 +478,7 @@ class ChatCompletionsAPI(
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody).let { body ->
-            if (!params.isCompaction) body else JsonObject(body.toMutableMap().apply {
-                // Summary calls have a deliberately small reasoning budget. Enforce the
-                // contract AFTER custom-body merging; normal conversations keep overrides.
-                remove("thinking_token_budget")
-                if (containsKey("reasoning_effort")) put("reasoning_effort", JsonPrimitive("low"))
-            })
-        }
+        }.mergeCustomBody(requestParams.customBody)
     }
 
     // Mirrors the native ClaudeProvider's breakpoint placement, but in OpenAI message

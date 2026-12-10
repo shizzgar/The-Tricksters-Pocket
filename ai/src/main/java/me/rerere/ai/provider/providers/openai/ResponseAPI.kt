@@ -36,6 +36,7 @@ import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.provider.TextGenerationResult
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.forCompaction
 import me.rerere.ai.provider.stream.SseEvent
 import me.rerere.ai.provider.providers.PartGroup
 import me.rerere.ai.provider.providers.groupPartsByToolBoundary
@@ -401,18 +402,19 @@ class ResponseAPI(
         params: TextGenerationParams,
         stream: Boolean
     ): JsonObject {
+        val requestParams = params.forCompaction()
         val host = providerSetting.baseUrl.toHttpUrl().host
         val capabilities = resolveResponseProviderCapabilities(host)
         return buildJsonObject {
-            put("model", params.model.modelId)
+            put("model", requestParams.model.modelId)
             put("stream", stream)
             put("store", false)
 
-            if (isModelAllowTemperature(params.model)) {
-                if (params.temperature != null) put("temperature", params.temperature)
-                if (params.topP != null) put("top_p", params.topP)
+            if (isModelAllowTemperature(requestParams.model)) {
+                if (requestParams.temperature != null) put("temperature", requestParams.temperature)
+                if (requestParams.topP != null) put("top_p", requestParams.topP)
             }
-            if (params.maxTokens != null) put("max_output_tokens", params.maxTokens)
+            if (requestParams.maxTokens != null) put("max_output_tokens", requestParams.maxTokens)
 
             // system instructions
             if (messages.any { it.role == MessageRole.SYSTEM }) {
@@ -423,11 +425,11 @@ class ResponseAPI(
             }
 
             // messages
-            put("input", buildMessages(messages, supportInputModalities = params.model.inputModalities))
+            put("input", buildMessages(messages, supportInputModalities = requestParams.model.inputModalities))
 
             // reasoning
-            if (params.model.abilities.contains(ModelAbility.REASONING)) {
-                val level = params.reasoningLevel
+            if (requestParams.model.abilities.contains(ModelAbility.REASONING)) {
+                val level = requestParams.reasoningLevel
                 put("reasoning", buildJsonObject {
                     if (capabilities.supportsReasoningSummary) {
                         put("summary", "auto")
@@ -447,11 +449,11 @@ class ResponseAPI(
             // Response API 的 tools 是扁平数组, 函数工具和内置工具可以共存, 必须写在同一个 key 下,
             // 否则后写入的会覆盖前者
             val useFunctionTools =
-                params.model.abilities.contains(ModelAbility.TOOL) && params.tools.isNotEmpty()
-            if (useFunctionTools || params.model.tools.isNotEmpty()) {
+                requestParams.model.abilities.contains(ModelAbility.TOOL) && requestParams.tools.isNotEmpty()
+            if (useFunctionTools || requestParams.model.tools.isNotEmpty()) {
                 putJsonArray("tools") {
                     if (useFunctionTools) {
-                        params.tools.forEach { tool ->
+                        requestParams.tools.forEach { tool ->
                             add(buildJsonObject {
                                 put("type", "function")
                                 put("name", tool.name)
@@ -466,7 +468,7 @@ class ResponseAPI(
                         }
                     }
                     // built-in tools
-                    params.model.tools.forEach { builtInTool ->
+                    requestParams.model.tools.forEach { builtInTool ->
                         when (builtInTool) {
                             BuiltInTools.Search -> {
                                 add(buildJsonObject {
@@ -486,7 +488,7 @@ class ResponseAPI(
                     }
                 }
             }
-        }.mergeCustomBody(params.customBody)
+        }.mergeCustomBody(requestParams.customBody)
     }
 
     fun buildMessages(
